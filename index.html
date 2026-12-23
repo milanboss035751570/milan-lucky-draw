@@ -412,14 +412,16 @@
   function audioUnlock(){
     if(!cfg.sound||!cfg.sound.on) return;
     if(!AC){ var C=window.AudioContext||window.webkitAudioContext; if(!C) return;
-      AC=new C(); master=AC.createGain(); master.gain.value=0.55;
+      AC=new C(); master=AC.createGain(); master.gain.value=0.5;
       var lp=AC.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=3600; lp.Q.value=0.5;  // 去尖銳、柔化
-      master.connect(lp).connect(AC.destination); }
+      var comp=AC.createDynamicsCompressor();  // 限幅器：防止揭曉多音疊加破音「爆音」
+      comp.threshold.value=-16; comp.knee.value=22; comp.ratio.value=8; comp.attack.value=0.004; comp.release.value=0.28;
+      master.connect(comp); comp.connect(lp).connect(AC.destination); }
     if(AC.state==="suspended") AC.resume();
   }
   // 柔和單音：平滑進出、可選泛音
   function note(f,st,d,pk,type){ var o=AC.createOscillator(),g=AC.createGain(); o.type=type||"sine"; o.frequency.value=f;
-    g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(pk,st+0.03); g.gain.exponentialRampToValueAtTime(0.0001,st+d);
+    g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(pk,st+0.05); g.gain.exponentialRampToValueAtTime(0.0001,st+d);
     o.connect(g).connect(master); o.start(st); o.stop(st+d+0.03); }
   // 轉動：柔和木魚「叩」聲
   function playTick(){ if(!AC||!cfg.sound.on)return; var t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
@@ -432,7 +434,8 @@
   function playWinClip(key){
     if(!cfg.sound.on || !WINSFX[key] || WINSFX[key].indexOf("base64,")<0) return;
     if(!winEl) winEl=new Audio();
-    winEl.src=WINSFX[key]; winEl.volume=0.85; try{ winEl.currentTime=0; }catch(e){}
+    winEl.src=WINSFX[key]; try{ winEl.currentTime=0; }catch(e){}
+    winEl.volume=0; var tv=0, fi=setInterval(function(){ tv+=0.08; try{ winEl.volume=Math.min(0.55,tv); }catch(e){} if(tv>=0.55) clearInterval(fi); },22);  // 淡入，避免瞬間爆音
     var p=winEl.play(); if(p&&p.catch) p.catch(function(){});
   }
   // 聖誕鈴鐺：柔亮的叮噹串
@@ -440,8 +443,8 @@
     seq.forEach(function(f,i){ var st=t+i*0.12; note(f,st,0.5,0.06,"sine"); note(f*2.01,st,0.35,0.025,"sine"); }); }
   // 號角歡呼：柔和上行三和弦
   function playFanfare(){ var t=AC.currentTime,notes=[523,659,784,1047];
-    notes.forEach(function(f,i){ note(f,t+i*0.12,0.4,0.14,"triangle"); note(f*2,t+i*0.12,0.3,0.04,"sine"); });
-    note(1047,t+0.52,0.7,0.15,"triangle"); note(1319,t+0.52,0.7,0.09,"triangle"); note(1568,t+0.52,0.7,0.06,"sine"); }
+    notes.forEach(function(f,i){ note(f,t+i*0.13,0.4,0.095,"triangle"); note(f*2,t+i*0.13,0.3,0.028,"sine"); });
+    note(1047,t+0.56,0.7,0.1,"triangle"); note(1319,t+0.56,0.7,0.06,"triangle"); note(1568,t+0.56,0.7,0.04,"sine"); }
   // 清脆鈴聲：柔和上行
   function playChime(){ var t=AC.currentTime,notes=[784,988,1319,1568];
     notes.forEach(function(f,i){ note(f,t+i*0.14,0.9,0.14,"sine"); note(f*2,t+i*0.14,0.5,0.045,"sine"); }); }
@@ -706,6 +709,13 @@
   });
   mask.addEventListener("click", function(e){ if(e.target===mask) closePanel(); });
   window.addEventListener("resize", function(){ resize(); snowResize(); });
+  // 螢幕關閉／切到背景：立刻停止聲音（iPhone/平板/電腦鎖屏後音樂就不會一直響）
+  function silenceAll(){ clearTimeout(bgmResumeT); clearInterval(bgmFadeT);
+    if(bgmEl && !bgmEl.paused){ try{ bgmEl.pause(); }catch(e){} try{ bgmEl.volume=0.2; }catch(e){} }
+    if(AC && AC.state==="running"){ try{ AC.suspend(); }catch(e){} }
+    updateMusicBtn(); }
+  document.addEventListener("visibilitychange", function(){ if(document.hidden) silenceAll(); });
+  window.addEventListener("pagehide", silenceAll);
 
   // ===== 啟動 =====
   applyShareFromUrl();   // 若網址帶分享設定，先套用
